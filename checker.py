@@ -1,9 +1,11 @@
+import time
 import os
 import requests
 from dotenv import load_dotenv
 
 load_dotenv()
 api_key = os.getenv("ABUSEIPDB_KEY")
+vt_key = os.getenv("VT_API_KEY")
 
 if api_key:
     print("Key loaded")
@@ -38,3 +40,26 @@ for ip in ips:
         print("SUSPICIOUS", ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
     else:
         print(ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
+
+def check_domain(domain, vt_key):
+    url = f"https://www.virustotal.com/api/v3/domains/{domain}"
+    headers = {"x-apikey": vt_key}
+    response = requests.get(url, headers=headers, timeout=10)
+
+    if response.status_code == 404:
+        print(f"{domain}: no VirusTotal data")
+        return
+
+    stats = response.json()["data"]["attributes"]["last_analysis_stats"]
+    malicious = stats["malicious"]
+    suspicious = stats["suspicious"]
+
+    label = "SUSPICIOUS" if malicious > 0 else "CLEAN"
+    print(f"[{label}] {domain} | malicious: {malicious} | suspicious: {suspicious}")
+
+with open("domains.txt") as f:
+    for line in f:
+        domain = line.strip()
+        if domain:
+            check_domain(domain, vt_key)
+            time.sleep(15)
