@@ -27,8 +27,17 @@ for ip in ips:
         "ipAddress": ip,
         "maxAgeInDays": "90"
     }
-    response = requests.get(url, headers=headers, params=querystring)
-
+        try:
+        response = requests.get(url, headers=headers, timeout=20)
+    except requests.RequestException as e:
+        print(f"[ERROR] {file_hash} | network problem: {e}")
+        return
+    if response.status_code == 401:
+        print("[ERROR] VirusTotal key rejected. Check .env")
+        return
+    if response.status_code == 429:
+        print(f"[ERROR] {file_hash} | rate limit hit, slow down")
+        return
     if response.status_code != 200:
         print(ip, "-> request failed:", response.status_code)
         continue
