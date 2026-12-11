@@ -57,9 +57,29 @@ def check_domain(domain, vt_key):
     label = "SUSPICIOUS" if malicious > 0 else "CLEAN"
     print(f"[{label}] {domain} | malicious: {malicious} | suspicious: {suspicious}")
 
+def check_hash(file_hash, vt_key):
+    url = f"https://www.virustotal.com/api/v3/files/{file_hash}"
+    headers = {"x-apikey": vt_key}
+    response = requests.get(url, headers=headers)
+    if response.status_code == 404:
+        print(f"[UNKNOWN] {file_hash} | not in VirusTotal")
+        return
+    stats = response.json()["data"]["attributes"]["last_analysis_stats"]
+    malicious = stats["malicious"]
+    suspicious = stats["suspicious"]
+    label = "SUSPICIOUS" if malicious > 0 else "CLEAN"
+    print(f"[{label}] {file_hash} | malicious: {malicious} | suspicious: {suspicious}")
+
 with open("domains.txt") as f:
     for line in f:
         domain = line.strip()
         if domain:
             check_domain(domain, vt_key)
+            time.sleep(15)
+
+with open("hashes.txt") as f:
+    for line in f:
+        file_hash = line.strip()
+        if file_hash:
+            check_hash(file_hash, vt_key)
             time.sleep(15)
