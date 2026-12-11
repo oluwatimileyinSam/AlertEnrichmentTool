@@ -7,6 +7,8 @@ load_dotenv()
 api_key = os.getenv("ABUSEIPDB_KEY")
 vt_key = os.getenv("VT_API_KEY")
 
+flagged = []
+
 if api_key:
     print("Key loaded")
 else:
@@ -40,6 +42,8 @@ def print_vt_result(item, data):
     malicious = stats["malicious"]
     suspicious = stats["suspicious"]
     label = "SUSPICIOUS" if malicious > 0 else "CLEAN"
+    if label == "SUSPICIOUS":
+        flagged.append(f"{item} (VirusTotal: {malicious} engines)")
     print(f"[{label}] {item} | malicious: {malicious} | suspicious: {suspicious}")
 
 
@@ -82,6 +86,7 @@ for ip in ips:
     data = response.json()["data"]
     score = data["abuseConfidenceScore"]
     if score >= 25:
+        flagged.append(f"{ip} (AbuseIPDB score: {score})")
         print("SUSPICIOUS", ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
     else:
         print(ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
@@ -101,3 +106,12 @@ with open("hashes.txt") as f:
         if file_hash:
             check_hash(file_hash)
             time.sleep(15)
+
+# Final verdict
+print("\n===== VERDICT =====")
+if flagged:
+    print(f"{len(flagged)} item(s) need investigation:")
+    for f_item in flagged:
+        print(" -", f_item)
+else:
+    print("Nothing flagged. All items clean.")
