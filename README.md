@@ -1,32 +1,55 @@
-# IP Reputation Checker
+# Alert Enrichment Tool
 
-A small Python script that checks IP addresses against the AbuseIPDB API. It reads the IPs from a text file, looks up each one, and marks the risky ones.
+A Python tool that enriches security alert indicators (IPs, domains, file hashes) with threat intelligence, then gives a final verdict on what needs investigation. Built to speed up Tier 1 SOC triage.
 
-## How it works
+## What it does
 
-The script reads ips.txt, one address per line. For each address it asks AbuseIPDB for the abuse score, the country, and the number of reports. Any IP with a score of 25 or higher is printed with SUSPICIOUS in front.
+| Indicator | Source | Flagged when |
+|---|---|---|
+| IP address | AbuseIPDB | Abuse confidence score is 25 or higher |
+| Domain | VirusTotal | 1 or more engines detect it as malicious |
+| File hash (MD5/SHA1/SHA256) | VirusTotal | 1 or more engines detect it as malicious |
+
+It handles network errors, rejected API keys, rate limits and unknown indicators without crashing.
+
+## Sample output
+
+```
+SUSPICIOUS 181.215.65.37 | score: 66 | country: US | reports: 54
+[CLEAN] google.com | malicious: 0 | suspicious: 0
+[SUSPICIOUS] malware.wicar.org | malicious: 13 | suspicious: 1
+[SUSPICIOUS] 44d88612fea8a8f36de82e1278abb02f | malicious: 64 | suspicious: 0
+
+===== VERDICT =====
+3 item(s) need investigation:
+ - 181.215.65.37 (AbuseIPDB score: 66)
+ - malware.wicar.org (VirusTotal: 13 engines)
+ - 44d88612fea8a8f36de82e1278abb02f (VirusTotal: 64 engines)
+```
 
 ## Setup
 
-1. Clone the repo and open the folder.
-2. Create a virtual environment and activate it.
-3. Run: pip install requests python-dotenv
-4. Get a free API key from abuseipdb.com.
-5. Make a file called .env and put this in it: ABUSEIPDB_KEY=your_key_here
-6. Add the IPs you want to check to ips.txt.
-7. Run: python3 checker.py
+1. Clone the repo and install dependencies:
+   ```
+   git clone https://github.com/oluwatimileyinSam/AlertEnrichmentTool.git
+   cd AlertEnrichmentTool
+   pip install -r requirements.txt
+   ```
+2. Get free API keys from [AbuseIPDB](https://www.abuseipdb.com) and [VirusTotal](https://www.virustotal.com).
+3. Copy `.env.example` to `.env` and add your keys.
 
-The .env file is in .gitignore, so the key stays on your own machine.
+## Usage
 
-## Example output
+Put one indicator per line in `ips.txt`, `domains.txt` and `hashes.txt`, then run:
+```
+python3 checker.py
+```
+VirusTotal lookups wait 15 seconds between requests to stay within the free API limit.
 
-    8.8.8.8 | score: 0 | country: US | reports: 188
-    SUSPICIOUS 181.215.65.37 | score: 47 | country: US | reports: 37
+## Skills shown
 
-## What I learned
+Threat intelligence enrichment, REST API integration, IOC triage, error handling, secure key management with environment variables.
 
-I wrote this while learning Python. My key would not load at first because of a typo in the variable name. I also hit a Git merge conflict and had to fix it by hand. I learned to keep API keys out of the code and out of GitHub.
+## Author
 
-## Next
-
-I want to point it at real log files and save the results to a file.
+Oluwatimileyin Fagoyinbo | [LinkedIn](https://linkedin.com/in/oluwatimileyin-fagoyinbo-b08885247)
