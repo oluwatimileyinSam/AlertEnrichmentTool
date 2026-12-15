@@ -1,5 +1,7 @@
 # Alert Enrichment Tool
 
+[![tests](https://github.com/oluwatimileyinSam/AlertEnrichmentTool/actions/workflows/tests.yml/badge.svg)](https://github.com/oluwatimileyinSam/AlertEnrichmentTool/actions/workflows/tests.yml)
+
 A Python tool that enriches security alert indicators (IPs, domains, file hashes) with threat intelligence, then gives a final verdict on what needs investigation. Built to speed up Tier 1 SOC triage.
 
 ## What it does
@@ -45,6 +47,14 @@ Put one indicator per line in `ips.txt`, `domains.txt` and `hashes.txt`, then ru
 python3 checker.py
 ```
 VirusTotal lookups wait 15 seconds between requests to stay within the free API limit.
+
+## Running tests
+
+The tests mock every AbuseIPDB and VirusTotal call, so no API keys or internet are needed:
+```
+python3 -m unittest discover -s tests -v
+```
+They also run automatically on every push with GitHub Actions.
 
 ## Skills shown
 
