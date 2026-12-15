@@ -7,12 +7,9 @@ load_dotenv()
 api_key = os.getenv("ABUSEIPDB_KEY")
 vt_key = os.getenv("VT_API_KEY")
 
-flagged = []
+ABUSEIPDB_URL = "https://api.abuseipdb.com/api/v2/check"
 
-if api_key:
-    print("Key loaded")
-else:
-    print("Key not found")
+flagged = []
 
 
 def vt_get(url, item):
@@ -59,29 +56,24 @@ def check_hash(file_hash):
         print_vt_result(file_hash, data)
 
 
-# IP checks (AbuseIPDB)
-with open("ips.txt") as f:
-    ips = [line.strip() for line in f if line.strip()]
-
-url = "https://api.abuseipdb.com/api/v2/check"
-headers = {"Accept": "application/json", "Key": api_key}
-
-for ip in ips:
+def check_ip(ip):
+    """Check one IP on AbuseIPDB. Returns False if the run should stop (bad key or rate limit)."""
+    headers = {"Accept": "application/json", "Key": api_key}
     querystring = {"ipAddress": ip, "maxAgeInDays": "90"}
     try:
-        response = requests.get(url, headers=headers, params=querystring, timeout=20)
+        response = requests.get(ABUSEIPDB_URL, headers=headers, params=querystring, timeout=20)
     except requests.RequestException as e:
         print(f"[ERROR] {ip} | network problem: {e}")
-        continue
+        return True
     if response.status_code == 401:
         print("[ERROR] AbuseIPDB key rejected. Check .env")
-        break
+        return False
     if response.status_code == 429:
         print(f"[ERROR] {ip} | rate limit hit, slow down")
-        break
+        return False
     if response.status_code != 200:
         print(ip, "-> request failed:", response.status_code)
-        continue
+        return True
 
     data = response.json()["data"]
     score = data["abuseConfidenceScore"]
@@ -90,28 +82,49 @@ for ip in ips:
         print("SUSPICIOUS", ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
     else:
         print(ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
+    return True
 
-# Domain checks (VirusTotal)
-with open("domains.txt") as f:
-    for line in f:
-        domain = line.strip()
-        if domain:
-            check_domain(domain)
-            time.sleep(15)
 
-# Hash checks (VirusTotal)
-with open("hashes.txt") as f:
-    for line in f:
-        file_hash = line.strip()
-        if file_hash:
-            check_hash(file_hash)
-            time.sleep(15)
+def read_lines(path):
+    """Return the non-empty lines of a text file."""
+    with open(path) as f:
+        return [line.strip() for line in f if line.strip()]
 
-# Final verdict
-print("\n===== VERDICT =====")
-if flagged:
-    print(f"{len(flagged)} item(s) need investigation:")
-    for f_item in flagged:
-        print(" -", f_item)
-else:
-    print("Nothing flagged. All items clean.")
+
+def print_verdict():
+    print("\n===== VERDICT =====")
+    if flagged:
+        print(f"{len(flagged)} item(s) need investigation:")
+        for f_item in flagged:
+            print(" -", f_item)
+    else:
+        print("Nothing flagged. All items clean.")
+
+
+def main():
+    if api_key:
+        print("Key loaded")
+    else:
+        print("Key not found")
+
+    # IP checks (AbuseIPDB)
+    for ip in read_lines("ips.txt"):
+        if not check_ip(ip):
+            break
+
+    # Domain checks (VirusTotal)
+    for domain in read_lines("domains.txt"):
+        check_domain(domain)
+        time.sleep(15)
+
+    # Hash checks (VirusTotal)
+    for file_hash in read_lines("hashes.txt"):
+        check_hash(file_hash)
+        time.sleep(15)
+
+    # Final verdict
+    print_verdict()
+
+
+if __name__ == "__main__":
+    main()
