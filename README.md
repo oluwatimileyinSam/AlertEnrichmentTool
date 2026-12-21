@@ -24,23 +24,25 @@ It also:
 
 ## Sample output
 
+Real run on 21 Dec 2026 against the sample alert file:
+
 ```
 $ python3 checker.py --file samples/alert_4471.txt --json
 Key loaded
-SUSPICIOUS 181.215.65.37 | score: 66 | country: US | reports: 54
+SUSPICIOUS 181.215.65.37 | score: 71 | country: US | reports: 58
 [SKIPPED] 10.0.0.5 | private or reserved IP, not looked up
-[SUSPICIOUS] malware.wicar.org | malicious: 13 | suspicious: 1
-[SUSPICIOUS] http://malware.wicar.org/data/eicar.com | malicious: 9 | suspicious: 0
+[SUSPICIOUS] malware.wicar.org | malicious: 12 | suspicious: 1
+[SUSPICIOUS] http://malware.wicar.org/data/eicar.com | malicious: 16 | suspicious: 1
 [SUSPICIOUS] 44d88612fea8a8f36de82e1278abb02f | malicious: 64 | suspicious: 0
 
 ===== VERDICT =====
 4 item(s) need investigation:
- - 181.215.65.37 (AbuseIPDB score: 66)
- - malware.wicar.org (VirusTotal: 13 engines)
- - http://malware.wicar.org/data/eicar.com (VirusTotal: 9 engines)
+ - 181.215.65.37 (AbuseIPDB score: 71)
+ - malware.wicar.org (VirusTotal: 12 engines)
+ - http://malware.wicar.org/data/eicar.com (VirusTotal: 16 engines)
  - 44d88612fea8a8f36de82e1278abb02f (VirusTotal: 64 engines)
 
-JSON report saved: reports/enrichment_20261221_141502.json
+JSON report saved: reports/enrichment_20261221_060841.json
 ```
 
 ## Setup
@@ -79,22 +81,25 @@ VirusTotal lookups wait 15 seconds between requests to stay within the free API 
 
 ```json
 {
-  "generated": "2026-12-21T14:15:02",
+  "generated": "2026-12-21T06:08:41",
   "total": 5,
   "flagged": 4,
+  "not_checked": 0,
   "results": [
     {
       "indicator": "181.215.65.37",
       "type": "ip",
       "source": "AbuseIPDB",
       "verdict": "SUSPICIOUS",
-      "details": "score: 66, country: US, reports: 54"
+      "details": "score: 71, country: US, reports: 58"
     }
   ]
 }
 ```
 
 Verdicts: `SUSPICIOUS`, `CLEAN`, `SKIPPED` (private IP), `NO DATA` (not in VirusTotal or the lookup failed), `UNKNOWN TYPE`.
+
+If any lookup fails (bad key, rate limit, network error), the verdict says so and lists those items. It never reports a failed lookup as clean.
 
 ## Running tests
 
