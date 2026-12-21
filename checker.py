@@ -1,5 +1,6 @@
 import ipaddress
 import os
+import re
 import time
 import requests
 from dotenv import load_dotenv
@@ -11,6 +12,15 @@ vt_key = os.getenv("VT_API_KEY")
 ABUSEIPDB_URL = "https://api.abuseipdb.com/api/v2/check"
 
 flagged = []
+
+
+def refang(ioc):
+    """Turn a defanged IOC back into a real one: hxxp://evil[.]com -> http://evil.com"""
+    ioc = ioc.strip()
+    ioc = re.sub(r"^hxxp", "http", ioc, flags=re.IGNORECASE)
+    for fake, real in [("[.]", "."), ("(.)", "."), ("{.}", "."), ("[dot]", "."), ("[:]", ":"), ("[://]", "://")]:
+        ioc = ioc.replace(fake, real)
+    return ioc
 
 
 def is_private_ip(ip):
@@ -95,9 +105,9 @@ def check_ip(ip):
 
 
 def read_lines(path):
-    """Return the non-empty lines of a text file."""
+    """Return the non-empty, non-comment lines of a text file, refanged."""
     with open(path) as f:
-        return [line.strip() for line in f if line.strip()]
+        return [refang(line) for line in f if line.strip() and not line.strip().startswith("#")]
 
 
 def print_verdict():
