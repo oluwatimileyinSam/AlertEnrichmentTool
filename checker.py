@@ -1,5 +1,6 @@
-import time
+import ipaddress
 import os
+import time
 import requests
 from dotenv import load_dotenv
 
@@ -10,6 +11,14 @@ vt_key = os.getenv("VT_API_KEY")
 ABUSEIPDB_URL = "https://api.abuseipdb.com/api/v2/check"
 
 flagged = []
+
+
+def is_private_ip(ip):
+    """True for IPs that are not on the public internet (10.x, 192.168.x, 127.x, etc)."""
+    try:
+        return not ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
 
 
 def vt_get(url, item):
@@ -109,6 +118,9 @@ def main():
 
     # IP checks (AbuseIPDB)
     for ip in read_lines("ips.txt"):
+        if is_private_ip(ip):
+            print(f"[SKIPPED] {ip} | private or reserved IP, not looked up")
+            continue
         if not check_ip(ip):
             break
 
