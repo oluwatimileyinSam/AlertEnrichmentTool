@@ -1,4 +1,5 @@
 import argparse
+import base64
 import ipaddress
 import os
 import re
@@ -14,10 +15,11 @@ vt_key = os.getenv("VT_API_KEY")
 ABUSEIPDB_URL = "https://api.abuseipdb.com/api/v2/check"
 VT_BASE = "https://www.virustotal.com/api/v3"
 VT_WAIT_SECONDS = 15
-LEGACY_FILES = ["ips.txt", "domains.txt", "hashes.txt"]
+LEGACY_FILES = ["ips.txt", "domains.txt", "urls.txt", "hashes.txt"]
 
 HASH_RE = re.compile(r"[A-Fa-f0-9]{32}|[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64}")
 DOMAIN_RE = re.compile(r"(?=.{4,253}$)([A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}")
+URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 
 flagged = []
 
@@ -40,12 +42,14 @@ def is_private_ip(ip):
 
 
 def detect_type(ioc):
-    """Return 'ip', 'hash' or 'domain', or None if it is none of them."""
+    """Return 'ip', 'url', 'hash' or 'domain', or None if it is none of them."""
     try:
         ipaddress.ip_address(ioc)
         return "ip"
     except ValueError:
         pass
+    if URL_RE.fullmatch(ioc):
+        return "url"
     if HASH_RE.fullmatch(ioc):
         return "hash"
     if DOMAIN_RE.fullmatch(ioc):
@@ -97,6 +101,12 @@ def check_domain(domain):
 
 def check_hash(file_hash):
     check_vt(file_hash, f"{VT_BASE}/files/{file_hash}")
+
+
+def check_url(url):
+    # VirusTotal wants the URL as base64 without the "=" padding
+    url_id = base64.urlsafe_b64encode(url.encode()).decode().strip("=")
+    check_vt(url, f"{VT_BASE}/urls/{url_id}")
 
 
 def check_ip(ip):
@@ -165,13 +175,13 @@ def enrich(raw_iocs):
                 print(f"[SKIPPED] {ioc} | private or reserved IP, not looked up")
             elif abuseipdb_ok:
                 abuseipdb_ok = check_ip(ioc)
-        elif ioc_type in ("domain", "hash"):
+        elif ioc_type in ("domain", "url", "hash"):
             if vt_calls:
                 time.sleep(VT_WAIT_SECONDS)
             vt_calls += 1
-            {"domain": check_domain, "hash": check_hash}[ioc_type](ioc)
+            {"domain": check_domain, "url": check_url, "hash": check_hash}[ioc_type](ioc)
         else:
-            print(f"[UNKNOWN TYPE] {raw.strip()} | not an IP, domain or hash")
+            print(f"[UNKNOWN TYPE] {raw.strip()} | not an IP, domain, URL or hash")
 
 
 def print_verdict():
@@ -186,7 +196,7 @@ def print_verdict():
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Enrich alert indicators (IPs, domains, hashes) with AbuseIPDB and VirusTotal."
+        description="Enrich alert indicators (IPs, domains, URLs, hashes) with AbuseIPDB and VirusTotal."
     )
     parser.add_argument("--ioc", action="append", help="one indicator to check (repeat for more)")
     parser.add_argument("--file", help="text file with mixed indicators, one per line")

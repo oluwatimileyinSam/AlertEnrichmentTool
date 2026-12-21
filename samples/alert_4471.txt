@@ -1,0 +1,7 @@
+# Alert 4471: user clicked a link in a fake Microsoft login email
+# IOCs copied from the ticket (defanged)
+181.215.65[.]37
+10.0.0.5
+malware.wicar[.]org
+hxxp://malware.wicar[.]org/data/eicar.com
+44d88612fea8a8f36de82e1278abb02f
