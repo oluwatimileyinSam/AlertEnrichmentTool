@@ -1,7 +1,9 @@
+import argparse
 import ipaddress
 import os
 import re
 import time
+
 import requests
 from dotenv import load_dotenv
 
@@ -10,6 +12,12 @@ api_key = os.getenv("ABUSEIPDB_KEY")
 vt_key = os.getenv("VT_API_KEY")
 
 ABUSEIPDB_URL = "https://api.abuseipdb.com/api/v2/check"
+VT_BASE = "https://www.virustotal.com/api/v3"
+VT_WAIT_SECONDS = 15
+LEGACY_FILES = ["ips.txt", "domains.txt", "hashes.txt"]
+
+HASH_RE = re.compile(r"[A-Fa-f0-9]{32}|[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64}")
+DOMAIN_RE = re.compile(r"(?=.{4,253}$)([A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}")
 
 flagged = []
 
@@ -29,6 +37,20 @@ def is_private_ip(ip):
         return not ipaddress.ip_address(ip).is_global
     except ValueError:
         return False
+
+
+def detect_type(ioc):
+    """Return 'ip', 'hash' or 'domain', or None if it is none of them."""
+    try:
+        ipaddress.ip_address(ioc)
+        return "ip"
+    except ValueError:
+        pass
+    if HASH_RE.fullmatch(ioc):
+        return "hash"
+    if DOMAIN_RE.fullmatch(ioc):
+        return "domain"
+    return None
 
 
 def vt_get(url, item):
@@ -63,16 +85,18 @@ def print_vt_result(item, data):
     print(f"[{label}] {item} | malicious: {malicious} | suspicious: {suspicious}")
 
 
-def check_domain(domain):
-    data = vt_get(f"https://www.virustotal.com/api/v3/domains/{domain}", domain)
+def check_vt(item, url):
+    data = vt_get(url, item)
     if data:
-        print_vt_result(domain, data)
+        print_vt_result(item, data)
+
+
+def check_domain(domain):
+    check_vt(domain, f"{VT_BASE}/domains/{domain}")
 
 
 def check_hash(file_hash):
-    data = vt_get(f"https://www.virustotal.com/api/v3/files/{file_hash}", file_hash)
-    if data:
-        print_vt_result(file_hash, data)
+    check_vt(file_hash, f"{VT_BASE}/files/{file_hash}")
 
 
 def check_ip(ip):
@@ -110,6 +134,46 @@ def read_lines(path):
         return [refang(line) for line in f if line.strip() and not line.strip().startswith("#")]
 
 
+def collect_iocs(args):
+    """Indicators from --ioc and --file, or from the old txt files if neither is given."""
+    if args.ioc or args.file:
+        iocs = list(args.ioc or [])
+        if args.file:
+            iocs += read_lines(args.file)
+        return iocs
+    iocs = []
+    for path in LEGACY_FILES:
+        if os.path.exists(path):
+            iocs += read_lines(path)
+    return iocs
+
+
+def enrich(raw_iocs):
+    """Work out what each indicator is and send it to the right lookup."""
+    seen = set()
+    abuseipdb_ok = True
+    vt_calls = 0
+    for raw in raw_iocs:
+        ioc = refang(raw)
+        if not ioc or ioc in seen:
+            continue
+        seen.add(ioc)
+        ioc_type = detect_type(ioc)
+
+        if ioc_type == "ip":
+            if is_private_ip(ioc):
+                print(f"[SKIPPED] {ioc} | private or reserved IP, not looked up")
+            elif abuseipdb_ok:
+                abuseipdb_ok = check_ip(ioc)
+        elif ioc_type in ("domain", "hash"):
+            if vt_calls:
+                time.sleep(VT_WAIT_SECONDS)
+            vt_calls += 1
+            {"domain": check_domain, "hash": check_hash}[ioc_type](ioc)
+        else:
+            print(f"[UNKNOWN TYPE] {raw.strip()} | not an IP, domain or hash")
+
+
 def print_verdict():
     print("\n===== VERDICT =====")
     if flagged:
@@ -120,31 +184,23 @@ def print_verdict():
         print("Nothing flagged. All items clean.")
 
 
-def main():
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Enrich alert indicators (IPs, domains, hashes) with AbuseIPDB and VirusTotal."
+    )
+    parser.add_argument("--ioc", action="append", help="one indicator to check (repeat for more)")
+    parser.add_argument("--file", help="text file with mixed indicators, one per line")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     if api_key:
         print("Key loaded")
     else:
         print("Key not found")
 
-    # IP checks (AbuseIPDB)
-    for ip in read_lines("ips.txt"):
-        if is_private_ip(ip):
-            print(f"[SKIPPED] {ip} | private or reserved IP, not looked up")
-            continue
-        if not check_ip(ip):
-            break
-
-    # Domain checks (VirusTotal)
-    for domain in read_lines("domains.txt"):
-        check_domain(domain)
-        time.sleep(15)
-
-    # Hash checks (VirusTotal)
-    for file_hash in read_lines("hashes.txt"):
-        check_hash(file_hash)
-        time.sleep(15)
-
-    # Final verdict
+    enrich(collect_iocs(args))
     print_verdict()
 
 
