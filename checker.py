@@ -134,15 +134,19 @@ def check_ip(ip):
         response = requests.get(ABUSEIPDB_URL, headers=headers, params=querystring, timeout=20)
     except requests.RequestException as e:
         print(f"[ERROR] {ip} | network problem: {e}")
+        record(ip, "ip", "AbuseIPDB", "NO DATA", "network problem")
         return True
     if response.status_code == 401:
         print("[ERROR] AbuseIPDB key rejected. Check .env")
+        record(ip, "ip", "AbuseIPDB", "NO DATA", "API key rejected")
         return False
     if response.status_code == 429:
         print(f"[ERROR] {ip} | rate limit hit, slow down")
+        record(ip, "ip", "AbuseIPDB", "NO DATA", "rate limit hit")
         return False
     if response.status_code != 200:
         print(ip, "-> request failed:", response.status_code)
+        record(ip, "ip", "AbuseIPDB", "NO DATA", f"request failed: {response.status_code}")
         return True
 
     data = response.json()["data"]
@@ -196,6 +200,9 @@ def enrich(raw_iocs):
                 record(ioc, "ip", "none", "SKIPPED", "private or reserved IP")
             elif abuseipdb_ok:
                 abuseipdb_ok = check_ip(ioc)
+            else:
+                print(f"[NOT CHECKED] {ioc} | AbuseIPDB lookups stopped after an error")
+                record(ioc, "ip", "AbuseIPDB", "NO DATA", "lookups stopped after an error")
         elif ioc_type in ("domain", "url", "hash"):
             if vt_calls:
                 time.sleep(VT_WAIT_SECONDS)
@@ -206,14 +213,26 @@ def enrich(raw_iocs):
             record(raw.strip(), "unknown", "none", "UNKNOWN TYPE")
 
 
+def not_checked():
+    """Indicators that got no answer (bad key, rate limit, network error, not in VirusTotal)."""
+    return [r["indicator"] for r in results if r["verdict"] == "NO DATA"]
+
+
 def print_verdict():
     print("\n===== VERDICT =====")
+    missing = not_checked()
     if flagged:
         print(f"{len(flagged)} item(s) need investigation:")
         for f_item in flagged:
             print(" -", f_item)
+    elif missing:
+        print("Nothing flagged, but some lookups failed. This is NOT a clean result.")
     else:
         print("Nothing flagged. All items clean.")
+    if missing:
+        print(f"\n{len(missing)} item(s) could not be checked:")
+        for item in missing:
+            print(" -", item)
 
 
 def save_json(folder="reports"):
@@ -225,6 +244,7 @@ def save_json(folder="reports"):
         "generated": datetime.now().isoformat(timespec="seconds"),
         "total": len(results),
         "flagged": len(flagged),
+        "not_checked": len(not_checked()),
         "results": results,
     }
     with open(path, "w") as f:

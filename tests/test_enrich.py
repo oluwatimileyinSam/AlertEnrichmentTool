@@ -126,8 +126,10 @@ class TestEnrich(BaseTest):
 
     @mock.patch("checker.check_ip", return_value=False)
     def test_abuseipdb_stops_after_bad_key(self, m_ip):
-        run_quietly(checker.enrich, ["8.8.8.8", "1.1.1.1"])
+        _, out = run_quietly(checker.enrich, ["8.8.8.8", "1.1.1.1"])
         m_ip.assert_called_once_with("8.8.8.8")
+        self.assertIn("[NOT CHECKED] 1.1.1.1", out)
+        self.assertEqual(checker.results[-1]["verdict"], "NO DATA")
 
     def test_unknown_type_is_reported(self):
         _, out = run_quietly(checker.enrich, ["hello world"])

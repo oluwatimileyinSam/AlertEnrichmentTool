@@ -34,6 +34,7 @@ def run_quietly(func, *args):
 class BaseTest(unittest.TestCase):
     def setUp(self):
         checker.flagged.clear()
+        checker.results.clear()
 
 
 class TestAbuseIPDB(BaseTest):
@@ -151,6 +152,27 @@ class TestVerdict(BaseTest):
     def test_verdict_when_nothing_flagged(self):
         _, out = run_quietly(checker.print_verdict)
         self.assertIn("Nothing flagged. All items clean.", out)
+
+    def test_failed_lookups_are_not_called_clean(self):
+        checker.record("8.8.8.8", "ip", "AbuseIPDB", "NO DATA", "API key rejected")
+        _, out = run_quietly(checker.print_verdict)
+        self.assertNotIn("All items clean", out)
+        self.assertIn("NOT a clean result", out)
+        self.assertIn("1 item(s) could not be checked", out)
+        self.assertIn(" - 8.8.8.8", out)
+
+    def test_flagged_and_failed_both_shown(self):
+        checker.flagged.append("1.2.3.4 (AbuseIPDB score: 90)")
+        checker.record("bad.com", "domain", "VirusTotal", "NO DATA")
+        _, out = run_quietly(checker.print_verdict)
+        self.assertIn("1 item(s) need investigation", out)
+        self.assertIn("1 item(s) could not be checked", out)
+
+    @mock.patch("checker.requests.get")
+    def test_bad_key_is_recorded_as_no_data(self, mock_get):
+        mock_get.return_value = fake_response(401)
+        run_quietly(checker.check_ip, "8.8.8.8")
+        self.assertEqual(checker.results[0]["verdict"], "NO DATA")
 
 
 if __name__ == "__main__":
