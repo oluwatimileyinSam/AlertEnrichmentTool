@@ -1,9 +1,11 @@
 import argparse
 import base64
 import ipaddress
+import json
 import os
 import re
 import time
+from datetime import datetime
 
 import requests
 from dotenv import load_dotenv
@@ -22,6 +24,18 @@ DOMAIN_RE = re.compile(r"(?=.{4,253}$)([A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}")
 URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 
 flagged = []
+results = []
+
+
+def record(item, ioc_type, source, verdict, details=""):
+    """Save one result so it can be written to the JSON report."""
+    results.append({
+        "indicator": item,
+        "type": ioc_type,
+        "source": source,
+        "verdict": verdict,
+        "details": details,
+    })
 
 
 def refang(ioc):
@@ -79,7 +93,7 @@ def vt_get(url, item):
     return response.json()
 
 
-def print_vt_result(item, data):
+def print_vt_result(item, data, ioc_type="unknown"):
     stats = data["data"]["attributes"]["last_analysis_stats"]
     malicious = stats["malicious"]
     suspicious = stats["suspicious"]
@@ -87,26 +101,29 @@ def print_vt_result(item, data):
     if label == "SUSPICIOUS":
         flagged.append(f"{item} (VirusTotal: {malicious} engines)")
     print(f"[{label}] {item} | malicious: {malicious} | suspicious: {suspicious}")
+    record(item, ioc_type, "VirusTotal", label, f"malicious: {malicious}, suspicious: {suspicious}")
 
 
-def check_vt(item, url):
+def check_vt(item, ioc_type, url):
     data = vt_get(url, item)
     if data:
-        print_vt_result(item, data)
+        print_vt_result(item, data, ioc_type)
+    else:
+        record(item, ioc_type, "VirusTotal", "NO DATA")
 
 
 def check_domain(domain):
-    check_vt(domain, f"{VT_BASE}/domains/{domain}")
+    check_vt(domain, "domain", f"{VT_BASE}/domains/{domain}")
 
 
 def check_hash(file_hash):
-    check_vt(file_hash, f"{VT_BASE}/files/{file_hash}")
+    check_vt(file_hash, "hash", f"{VT_BASE}/files/{file_hash}")
 
 
 def check_url(url):
     # VirusTotal wants the URL as base64 without the "=" padding
     url_id = base64.urlsafe_b64encode(url.encode()).decode().strip("=")
-    check_vt(url, f"{VT_BASE}/urls/{url_id}")
+    check_vt(url, "url", f"{VT_BASE}/urls/{url_id}")
 
 
 def check_ip(ip):
@@ -130,11 +147,14 @@ def check_ip(ip):
 
     data = response.json()["data"]
     score = data["abuseConfidenceScore"]
+    details = f"score: {score}, country: {data['countryCode']}, reports: {data['totalReports']}"
     if score >= 25:
         flagged.append(f"{ip} (AbuseIPDB score: {score})")
         print("SUSPICIOUS", ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
+        record(ip, "ip", "AbuseIPDB", "SUSPICIOUS", details)
     else:
         print(ip, "| score:", score, "| country:", data["countryCode"], "| reports:", data["totalReports"])
+        record(ip, "ip", "AbuseIPDB", "CLEAN", details)
     return True
 
 
@@ -173,6 +193,7 @@ def enrich(raw_iocs):
         if ioc_type == "ip":
             if is_private_ip(ioc):
                 print(f"[SKIPPED] {ioc} | private or reserved IP, not looked up")
+                record(ioc, "ip", "none", "SKIPPED", "private or reserved IP")
             elif abuseipdb_ok:
                 abuseipdb_ok = check_ip(ioc)
         elif ioc_type in ("domain", "url", "hash"):
@@ -182,6 +203,7 @@ def enrich(raw_iocs):
             {"domain": check_domain, "url": check_url, "hash": check_hash}[ioc_type](ioc)
         else:
             print(f"[UNKNOWN TYPE] {raw.strip()} | not an IP, domain, URL or hash")
+            record(raw.strip(), "unknown", "none", "UNKNOWN TYPE")
 
 
 def print_verdict():
@@ -194,12 +216,29 @@ def print_verdict():
         print("Nothing flagged. All items clean.")
 
 
+def save_json(folder="reports"):
+    """Write all results to reports/enrichment_<time>.json and return the path."""
+    os.makedirs(folder, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = os.path.join(folder, f"enrichment_{stamp}.json")
+    report = {
+        "generated": datetime.now().isoformat(timespec="seconds"),
+        "total": len(results),
+        "flagged": len(flagged),
+        "results": results,
+    }
+    with open(path, "w") as f:
+        json.dump(report, f, indent=2)
+    return path
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="Enrich alert indicators (IPs, domains, URLs, hashes) with AbuseIPDB and VirusTotal."
     )
     parser.add_argument("--ioc", action="append", help="one indicator to check (repeat for more)")
     parser.add_argument("--file", help="text file with mixed indicators, one per line")
+    parser.add_argument("--json", action="store_true", help="also save the results to reports/ as JSON")
     return parser.parse_args(argv)
 
 
@@ -212,6 +251,9 @@ def main(argv=None):
 
     enrich(collect_iocs(args))
     print_verdict()
+
+    if args.json:
+        print(f"\nJSON report saved: {save_json()}")
 
 
 if __name__ == "__main__":
