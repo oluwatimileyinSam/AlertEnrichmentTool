@@ -2,31 +2,45 @@
 
 [![tests](https://github.com/oluwatimileyinSam/AlertEnrichmentTool/actions/workflows/tests.yml/badge.svg)](https://github.com/oluwatimileyinSam/AlertEnrichmentTool/actions/workflows/tests.yml)
 
-A Python tool that enriches security alert indicators (IPs, domains, file hashes) with threat intelligence, then gives a final verdict on what needs investigation. Built to speed up Tier 1 SOC triage.
+A Python tool that enriches security alert indicators (IPs, domains, URLs, file hashes) with threat intelligence, then gives a final verdict on what needs investigation. Built to speed up Tier 1 SOC triage: paste the IOCs from an alert, get one answer.
 
 ## What it does
 
 | Indicator | Source | Flagged when |
 |---|---|---|
-| IP address | AbuseIPDB | Abuse confidence score is 25 or higher |
+| IP address (IPv4/IPv6) | AbuseIPDB | Abuse confidence score is 25 or higher |
 | Domain | VirusTotal | 1 or more engines detect it as malicious |
+| URL | VirusTotal | 1 or more engines detect it as malicious |
 | File hash (MD5/SHA1/SHA256) | VirusTotal | 1 or more engines detect it as malicious |
 
-It handles network errors, rejected API keys, rate limits and unknown indicators without crashing.
+It also:
+
+- **Detects the IOC type by itself**, so one mixed list from an alert ticket just works
+- **Refangs defanged IOCs** like `hxxp://evil[.]com` and `1.2.3[.]4`, the way analysts share them
+- **Skips private and reserved IPs** (10.x, 172.16-31.x, 192.168.x, 127.x) so no API calls are wasted on internal hosts
+- **Removes duplicates** and ignores `#` comment lines
+- **Saves a JSON report** for the ticket or a SIEM/SOAR with `--json`
+- Handles network errors, rejected API keys, rate limits and unknown indicators without crashing
 
 ## Sample output
 
 ```
+$ python3 checker.py --file samples/alert_4471.txt --json
+Key loaded
 SUSPICIOUS 181.215.65.37 | score: 66 | country: US | reports: 54
-[CLEAN] google.com | malicious: 0 | suspicious: 0
+[SKIPPED] 10.0.0.5 | private or reserved IP, not looked up
 [SUSPICIOUS] malware.wicar.org | malicious: 13 | suspicious: 1
+[SUSPICIOUS] http://malware.wicar.org/data/eicar.com | malicious: 9 | suspicious: 0
 [SUSPICIOUS] 44d88612fea8a8f36de82e1278abb02f | malicious: 64 | suspicious: 0
 
 ===== VERDICT =====
-3 item(s) need investigation:
+4 item(s) need investigation:
  - 181.215.65.37 (AbuseIPDB score: 66)
  - malware.wicar.org (VirusTotal: 13 engines)
+ - http://malware.wicar.org/data/eicar.com (VirusTotal: 9 engines)
  - 44d88612fea8a8f36de82e1278abb02f (VirusTotal: 64 engines)
+
+JSON report saved: reports/enrichment_20261221_141502.json
 ```
 
 ## Setup
@@ -42,11 +56,45 @@ SUSPICIOUS 181.215.65.37 | score: 66 | country: US | reports: 54
 
 ## Usage
 
-Put one indicator per line in `ips.txt`, `domains.txt` and `hashes.txt`, then run:
+Check one or more indicators straight from the command line:
 ```
-python3 checker.py
+python3 checker.py --ioc 185.220.101[.]4 --ioc evil-login[.]top
 ```
-VirusTotal lookups wait 15 seconds between requests to stay within the free API limit.
+
+Check a mixed list copied from an alert (one indicator per line, any type, defanged is fine):
+```
+python3 checker.py --file samples/alert_4471.txt
+```
+
+Add `--json` to any run to save the results in `reports/`:
+```
+python3 checker.py --file samples/alert_4471.txt --json
+```
+
+With no options it reads `ips.txt`, `domains.txt`, `urls.txt` and `hashes.txt` like before.
+
+VirusTotal lookups wait 15 seconds between requests to stay within the free API limit (4 per minute).
+
+## JSON report
+
+```json
+{
+  "generated": "2026-12-21T14:15:02",
+  "total": 5,
+  "flagged": 4,
+  "results": [
+    {
+      "indicator": "181.215.65.37",
+      "type": "ip",
+      "source": "AbuseIPDB",
+      "verdict": "SUSPICIOUS",
+      "details": "score: 66, country: US, reports: 54"
+    }
+  ]
+}
+```
+
+Verdicts: `SUSPICIOUS`, `CLEAN`, `SKIPPED` (private IP), `NO DATA` (not in VirusTotal or the lookup failed), `UNKNOWN TYPE`.
 
 ## Running tests
 
@@ -58,7 +106,11 @@ They also run automatically on every push with GitHub Actions.
 
 ## Skills shown
 
-Threat intelligence enrichment, REST API integration, IOC triage, error handling, secure key management with environment variables.
+Threat intelligence enrichment, IOC triage, IOC refanging and type detection, REST API integration, JSON reporting, error handling, unit testing with mocks, CI with GitHub Actions, secure key management with environment variables.
+
+## License
+
+MIT
 
 ## Author
 
